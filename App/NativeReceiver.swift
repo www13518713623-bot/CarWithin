@@ -286,8 +286,15 @@ final class NativeReceiver {
                     let onReconnected: ((String) -> Void)? = profile == .cfmoto800MTX
                         ? { [weak self] address in self?.watchVideoAfterReconnect(.cfmoto, address: address, run: generation) }
                         : nil
-                    self.motorcyclePXC.start(localAddress: configuration.address, targetAddress: address, phone: phone,
-                        profile: profile.pxcProfile, onState: state, onLog: log, requestKeyframe: keyframe,
+                    let hostHotspot = UserDefaults.standard.bool(forKey: "motorcycleHostHotspot")
+                    var pxcProfile = profile.pxcProfile
+                    pxcProfile.acceptsInboundOnly = hostHotspot
+                    let bindAddress = hostHotspot
+                        ? (ReceiverConfiguration.hostHotspotIPv4Address() ?? configuration.address)
+                        : configuration.address
+                    self.motorcyclePXC.start(localAddress: bindAddress,
+                        targetAddress: hostHotspot ? "" : address, phone: phone,
+                        profile: pxcProfile, onState: state, onLog: log, requestKeyframe: keyframe,
                         onGiveUp: onGiveUp, onReconnected: onReconnected)
                 } else if profile.transport == .kove450RRH264 {
                     // Connect this push sender only when an authenticated video source exists.

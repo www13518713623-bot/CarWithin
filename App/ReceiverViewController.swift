@@ -144,6 +144,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let qjZeehoAddressField = UITextField()
     private let zeehoSEPlusAutomaticSwitch = UISwitch()
     private let zeeho62AutomaticSwitch = UISwitch()
+    private let hostHotspotSwitch = UISwitch()
     private let zeehoSEPlusFrameRateControl = ChoiceMenu(items: ZeehoFrameRate.allCases.map(\.title))
     private let zeehoSEPlusCanvasControl = ChoiceMenu(items: ZeehoCanvas.allCases.map(\.title))
     private let zeehoSEPlusVideoModeControl = ChoiceMenu(items: ZeehoVideoMode.allCases.map(\.title))
@@ -383,10 +384,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case zontes150D = 60
         case cfmoto800MTX = 61
         case voge250RR = 62
+        case zongshenRC401 = 63
         case carLinkDirect = 201
         case declaredProtocol = 202
         // Display order is independent of the persisted raw values above.
-        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
+        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .zongshenRT150E, .zongshenRC401, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
         var isZXMoto: Bool { self == .zxmoto25 || self == .zxmoto26 }
         var zxmotoPresetAddress: String? {
@@ -477,6 +479,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .ns150gx25: return .ns150gx25
             case .wuyangNWG150: return .wuyangNWG150
             case .zongshenRT150E: return .zongshenRT150E
+            case .zongshenRC401: return .zongshenRC401
             case .kove650: return .kove650
             case .qjSaisai600RS: return .qjSaisai600RS
             case .cfmoto500SR: return .cfmoto500SR
@@ -3076,7 +3079,7 @@ extension ReceiverViewController {
             (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .cfmoto500SR]),
             (CWL("首驱"), [.shouqu, .shouqu5, .shouqu5JPEG, .shouqu62]),
             (CWL("本田"), [.ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150]),
-            (CWL("赛科龙"), [.zongshenRT150E]),
+            (CWL("赛科龙"), [.zongshenRT150E, .zongshenRC401]),
             (CWL("豪爵"), [.ufr150vvl]),
             (CWL("张雪"), [.zxmoto820r, .zxmoto25, .zxmoto26]),
             (CWL("贝纳利"), [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK]), (CWL("无极"), [.vogeDS800X, .vogeSR150C, .voge250RR]),
@@ -3165,6 +3168,8 @@ extension ReceiverViewController {
         zeehoSEPlusAutomaticSwitch.addTarget(self, action: #selector(zeehoAutomaticAddressChanged), for: .valueChanged)
         zeeho62AutomaticSwitch.isOn = defaults.object(forKey: "zeeho62AutomaticAddress") as? Bool ?? true
         zeeho62AutomaticSwitch.addTarget(self, action: #selector(zeehoAutomaticAddressChanged), for: .valueChanged)
+        hostHotspotSwitch.isOn = defaults.object(forKey: "motorcycleHostHotspot") as? Bool ?? false
+        hostHotspotSwitch.addTarget(self, action: #selector(hostHotspotChanged), for: .valueChanged)
         let savedZeehoFrameRate = ZeehoFrameRate(rawValue: defaults.integer(forKey: "zeehoSEPlusFrameRate")) ?? .fps30
         zeehoSEPlusFrameRateControl.selectedSegmentIndex = ZeehoFrameRate.allCases.firstIndex(of: savedZeehoFrameRate) ?? 1
         zeehoSEPlusFrameRateControl.addTarget(self, action: #selector(zeehoFrameRateChanged), for: .valueChanged)
@@ -3300,6 +3305,10 @@ extension ReceiverViewController {
         UserDefaults.standard.set(zeehoSEPlusAutomaticSwitch.isOn, forKey: "zeehoSEPlusAutomaticAddress")
         UserDefaults.standard.set(zeeho62AutomaticSwitch.isOn, forKey: "zeeho62AutomaticAddress")
         refreshVideoOutputSummary()
+        reloadVisibleSettings()
+    }
+    @objc private func hostHotspotChanged() {
+        UserDefaults.standard.set(hostHotspotSwitch.isOn, forKey: "motorcycleHostHotspot")
         reloadVisibleSettings()
     }
     private func loadMotorcycleAddress() {
@@ -4739,6 +4748,13 @@ extension ReceiverViewController {
             guard let profile = outputMode.motorcycleProfile else { return [] }
             var rows: [SettingsRow] = [.info(CWL("仪表画面"), profile.detail),
                 .field(CWL("仪表 IP 地址"), motorcycleAddressField, placeholder: profile.defaultAddress.isEmpty ? CWL("留空自动查找") : profile.defaultAddress), .note(motorcycleStatus)]
+            if profile.transport == .easyConn {
+                rows.append(.control(CWL("使用当前热点（AP）"), icon: ("wifi.router", .systemBlue), hostHotspotSwitch))
+                if hostHotspotSwitch.isOn {
+                    rows.append(.info(CWL("本机热点地址"), ReceiverConfiguration.hostHotspotIPv4Address() ?? CWL("未检测到热点地址")))
+                    rows.append(.info(CWL("连接方式"), CWL("先在「设置 → 个人热点」打开热点，让仪表连上并打开投屏页，再点启动；此模式不需要填写仪表 IP。")))
+                }
+            }
             if profile.usesEryaPorts {
                 rows.append(.field(CWL("画面 TCP 端口"), eryaVideoPortField, placeholder: "11111"))
                 rows.append(.field(CWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))

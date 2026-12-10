@@ -9,15 +9,19 @@ import Foundation
 /// 4. 10921 上仪表下发采集配置与开流请求，10920 上仪表用 114 逐帧"拉"裸 H.264。
 final class PxcConnection: @unchecked Sendable {
     enum Variant: Equatable {
-        case standard, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR
+        case standard, ns150la, ns125la, ns150gx25, yilianTravel, qj600RS, ufr150vvl, easyConnLegacy, zontes150D, cfmoto800MTX, voge250RR, rc401
 
         var packageName: String? { self == .ns125la || usesWakeProbe ? "com.sundirohonda.app" : nil }
         var reverseMediaPorts: (media: UInt16, video: UInt16) { self == .zontes150D ? (10711, 10710) : (10921, 10920) }
-        var skipsEasyConnDiscovery: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .cfmoto800MTX }
+        var skipsEasyConnDiscovery: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .cfmoto800MTX || self == .rc401 }
         var usesWakeProbe: Bool { self == .ns150la || self == .ns150gx25 }
         var respondsToEveryPull: Bool { self == .ns150la || self == .ns150gx25 || self == .zontes150D || self == .voge250RR }
         /// CRCP 竖屏仪表自己不发控制心跳，10922 的任一通道静默约 7 秒就会被仪表复位。
-        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX }
+        var sendsControlHeartbeat: Bool { self == .cfmoto800MTX || self == .rc401 }
+        /// RC401 会开两条 10922，仪表只认其中一条的 SWITCH_FRONT，因此要广播到每一条。
+        var broadcastsSwitchFront: Bool { self == .rc401 }
+        /// RC401 首帧后约 5 秒停止拉流，必须每 2 秒重发 SWITCH_FRONT 续租。
+        var repeatsSwitchFront: Bool { self == .rc401 }
     }
 
     struct MediaSize: Equatable {
@@ -80,6 +84,8 @@ final class PxcConnection: @unchecked Sendable {
     private let identityProvider: () throws -> TailingIdentity
     private let log: (String) -> Void
     private let heartbeatInterval: TimeInterval
+    /// 使用当前热点（AP）：手机开热点、仪表连入，跳过地址发现与 10930 探测。
+    private let acceptsInboundOnly: Bool
 
     private let condition = NSCondition()
     private var resources: [TailingSocket] = []
@@ -93,6 +99,9 @@ final class PxcConnection: @unchecked Sendable {
     /// 10922 上收到 0x00020000 的那条连接（P2C 主动推送通道）。
     private var p2cChannel: TailingSocket?
     private var pendingSwitchFront = false
+    /// 收到过通道选择的 10922 连接（RC401 需要向每一条广播 SWITCH_FRONT）。
+    private var controlChannels: [TailingSocket] = []
+    private var switchFrontTimer: DispatchSourceTimer?
     private var configured = false
     private var mediaStarted = false
     private var pendingFrameRequests = 0
@@ -116,8 +125,10 @@ final class PxcConnection: @unchecked Sendable {
          acknowledgesInstrumentLog: Bool = false,
          packageOverride: String? = nil,
          heartbeatInterval: TimeInterval = 2.0,
+         acceptsInboundOnly: Bool = false,
          log: @escaping (String) -> Void) {
         self.heartbeatInterval = heartbeatInterval
+        self.acceptsInboundOnly = acceptsInboundOnly
         self.packageOverride = packageOverride
         self.discoversEasyConn = discoversEasyConn
         self.variant = variant
@@ -232,7 +243,10 @@ final class PxcConnection: @unchecked Sendable {
         #if !canImport(OpenCfMotoCore)
         if variant == .easyConnLegacy { throw TailingError.protocolFailure("EasyConn legacy requires OpenCfMotoCore") }
         #endif
-        if discoversEasyConn {
+        if acceptsInboundOnly {
+            log("\(dashboard) 热点接收（AP）：跳过 mDNS 与 10930 探测，等待仪表主动连入本机热点")
+        }
+        if discoversEasyConn && !acceptsInboundOnly {
             // NS150LA and NS150GX (2025) hotspots use the fixed PXC probe port without mDNS.
             if !variant.skipsEasyConnDiscovery, let endpoint = EasyConnDiscovery.find(
                 expected: targetIP.isEmpty ? nil : targetIP, decodesVogeTXT: variant == .voge250RR) {
@@ -259,11 +273,15 @@ final class PxcConnection: @unchecked Sendable {
         for (port, server) in listeners {
             DispatchQueue.global(qos: .userInitiated).async { [self] in accept(server, port: port) }
         }
-        log("\(dashboard) TCP 已监听 \(localIP):\(Port.control)/\(variant.reverseMediaPorts.media)/\(variant.reverseMediaPorts.video)，正在探测仪表")
+        log(acceptsInboundOnly
+            ? "\(dashboard) TCP 已监听 \(localIP):\(Port.control)/\(variant.reverseMediaPorts.media)/\(variant.reverseMediaPorts.video)，等待仪表连入本机热点"
+            : "\(dashboard) TCP 已监听 \(localIP):\(Port.control)/\(variant.reverseMediaPorts.media)/\(variant.reverseMediaPorts.video)，正在探测仪表")
 
         if variant == .voge250RR { startVogeHeartbeat() }
         let deadline: Date
-        if variant.usesWakeProbe {
+        if acceptsInboundOnly {
+            deadline = Date().addingTimeInterval(120)
+        } else if variant.usesWakeProbe {
             deadline = Date().addingTimeInterval(20)
             try wakeNS150LA(until: deadline)
         } else {
@@ -365,8 +383,12 @@ final class PxcConnection: @unchecked Sendable {
     private func accept(_ server: TailingSocket, port: UInt16) {
         do {
             while true {
-                let socket = try tracked(server.accept(remoteIP: targetIP))
-                log("\(dashboard) ★ 仪表回连 TCP\(port)（来自 \(targetIP)）")
+                let socket = try tracked(acceptsInboundOnly ? server.acceptAny() : server.accept(remoteIP: targetIP))
+                if acceptsInboundOnly {
+                    log("\(dashboard) ★ 仪表连入 TCP\(port)")
+                } else {
+                    log("\(dashboard) ★ 仪表回连 TCP\(port)（来自 \(targetIP)）")
+                }
                 if port == variant.reverseMediaPorts.video {
                     condition.lock()
                     if video == nil && !closed { video = socket; condition.broadcast() }
@@ -485,10 +507,12 @@ final class PxcConnection: @unchecked Sendable {
         switch request.command {
         case Command.channelControl:
             try reply(socket, request, payload: Data())
+            registerControlChannel(socket)
             if variant.usesWakeProbe { log("\(dashboard) 主控制通道握手 0x00010000 → 0x00010001") }
             if variant.sendsControlHeartbeat { startControlHeartbeat(socket, label: "CAR_CTRL") }
         case Command.channelData:
             try reply(socket, request, payload: Data())
+            registerControlChannel(socket)
             if variant == .zontes150D {
                 try socket.write(TailingProtocol.control(0x202d0, identifier: 4))
                 let display = ["width": phone.width, "height": phone.height, "mode": 2, "displayRotation": 0]
@@ -708,6 +732,52 @@ final class PxcConnection: @unchecked Sendable {
         log("\(dashboard) → 已发 0x000201d0 SWITCH_FRONT")
     }
 
+    private func registerControlChannel(_ socket: TailingSocket) {
+        guard variant.broadcastsSwitchFront else { return }
+        condition.lock()
+        if !closed, !controlChannels.contains(where: { $0 === socket }) { controlChannels.append(socket) }
+        condition.unlock()
+    }
+
+    /// RC401：仪表可能开两条 10922 且只认其中一条的 SWITCH_FRONT，所以向每条都发一份。
+    private func broadcastSwitchFront() {
+        condition.lock()
+        let targets = controlChannels
+        condition.unlock()
+        guard !targets.isEmpty, !isClosed else { return }
+        var sent = 0
+        for socket in targets {
+            do {
+                try socket.write(TailingProtocol.control(Command.switchFront, payload: Data()))
+                sent += 1
+            } catch {
+                log("\(dashboard) SWITCH_FRONT 广播失败：\(error.localizedDescription)")
+            }
+        }
+        if sent > 0 { log("\(dashboard) → 已广播 0x000201d0 SWITCH_FRONT（\(sent)/\(targets.count) 条通道）") }
+    }
+
+    /// RC401：首帧后约 5 秒仪表停止拉流，需要每 2 秒重发 SWITCH_FRONT 续租。
+    private func startSwitchFrontRenewal() {
+        guard variant.repeatsSwitchFront else { return }
+        let interval = max(0.5, heartbeatInterval)
+        condition.lock()
+        if closed || switchFrontTimer != nil {
+            condition.unlock()
+            return
+        }
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "CarWithin.pxc.switchfront"))
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.isClosed else { return }
+            self.broadcastSwitchFront()
+        }
+        switchFrontTimer = timer
+        condition.unlock()
+        timer.resume()
+        log("\(dashboard) 已启动 SWITCH_FRONT 续租（每 \(String(format: "%.1f", interval))s）")
+    }
+
     private func reply(_ socket: TailingSocket, _ request: TailingProtocol.Control, payload: Data) throws {
         let identifier = variant == .ns150gx25 || variant == .zontes150D || variant == .voge250RR ? request.identifier : 0
         try socket.write(TailingProtocol.control(request.command &+ 1, identifier: identifier, payload: payload))
@@ -758,6 +828,10 @@ final class PxcConnection: @unchecked Sendable {
                 condition.unlock()
                 if let target { try sendSwitchFront(target) }
                 else { log("\(dashboard) P2C 通道尚未就绪，SWITCH_FRONT 待补发") }
+            }
+            if variant.broadcastsSwitchFront {
+                broadcastSwitchFront()
+                startSwitchFrontRenewal()
             }
             condition.lock()
             negotiated = MediaSize(width: alignedWidth, height: alignedHeight, fps: fps > 0 ? fps : 30)
@@ -967,6 +1041,9 @@ final class PxcConnection: @unchecked Sendable {
         vogeMediaSocket = nil
         vogeHeartbeat?.cancel()
         vogeHeartbeat = nil
+        switchFrontTimer?.cancel()
+        switchFrontTimer = nil
+        controlChannels.removeAll()
         pendingSwitchFront = false
         let sockets = resources
         resources.removeAll()

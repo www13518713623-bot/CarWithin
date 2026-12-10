@@ -127,6 +127,15 @@ struct ReceiverConfiguration {
         localIPv4Addresses(interface: "en0").first
     }
 
+    /// iPhone「个人热点」（AP）接口的 IPv4 地址。开启热点后系统建立 bridge100（通常 172.20.10.1）。
+    static func hostHotspotIPv4Address() -> String? {
+        for name in ["bridge100", "bridge1"] {
+            if let address = localIPv4Addresses(interface: name).first { return address }
+        }
+        if let address = localIPv4Addresses().first(where: { $0.hasPrefix("172.20.10.") }) { return address }
+        return localIPv4Addresses(interface: "en0").first
+    }
+
     static func localIPv4Addresses(interface: String? = nil) -> [String] {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }
