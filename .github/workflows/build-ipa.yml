@@ -1,17 +1,18 @@
 # 在 GitHub 的 macOS 机器上编出未签名 IPA（不需要本地 Mac）
 #
-# 用法：放到你 fork 仓库的 .github/workflows/build-ipa.yml，
-# 然后 Actions → 「Build unsigned IPA」→ Run workflow。
+# 触发方式：提交这个文件（push 到 main）即自动构建；也可在 Actions 页手动 Run workflow。
 # 跑完在 Artifacts 里下载 CarWithin-RC401-ipa，得到可直接签名的 .ipa。
 
 name: Build unsigned IPA
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 60
 
     steps:
@@ -53,7 +54,6 @@ jobs:
           echo "app: $APP"
           test -n "$APP" || { echo "::error::找不到 .app 产物"; exit 1; }
 
-          # 关键校验：没有 Info.plist 或主程序，说明构建不完整，绝不打进 IPA
           test -f "$APP/Info.plist" || { echo "::error::$APP 缺少 Info.plist"; exit 1; }
           EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
           echo "executable: $EXE"
