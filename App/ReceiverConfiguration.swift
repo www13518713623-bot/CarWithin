@@ -124,7 +124,8 @@ struct ReceiverConfiguration {
     }
 
     static func wifiIPv4Address() -> String? {
-        localIPv4Addresses(interface: "en0").first
+        // 手机开热点时 en0 没有地址，退回热点接口（bridge100，通常 172.20.10.1）。
+        localIPv4Addresses(interface: "en0").first ?? hostHotspotIPv4Address()
     }
 
     /// iPhone「个人热点」（AP）接口的 IPv4 地址。开启热点后系统建立 bridge100（通常 172.20.10.1）。
@@ -132,8 +133,7 @@ struct ReceiverConfiguration {
         for name in ["bridge100", "bridge1"] {
             if let address = localIPv4Addresses(interface: name).first { return address }
         }
-        if let address = localIPv4Addresses().first(where: { $0.hasPrefix("172.20.10.") }) { return address }
-        return localIPv4Addresses(interface: "en0").first
+        return localIPv4Addresses().first(where: { $0.hasPrefix("172.20.10.") })
     }
 
     static func localIPv4Addresses(interface: String? = nil) -> [String] {
