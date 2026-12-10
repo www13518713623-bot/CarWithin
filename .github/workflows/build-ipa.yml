@@ -1,0 +1,69 @@
+# 在 GitHub 的 macOS 机器上编出未签名 IPA（不需要本地 Mac）
+#
+# 用法：放到你 fork 仓库的 .github/workflows/build-ipa.yml，
+# 然后 Actions → 「Build unsigned IPA」→ Run workflow。
+# 跑完在 Artifacts 里下载 CarWithin-RC401-ipa，得到可直接签名的 .ipa。
+
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          python3 --version
+          sw_vers
+
+      - name: 检查 MFi 身份
+        run: |
+          mkdir -p App/BundledIdentity
+          for f in certificate.p7b leaf.cer private.x963; do
+            if [ -f "App/BundledIdentity/$f" ]; then
+              echo "OK  $f"
+            else
+              echo "::warning::缺少 App/BundledIdentity/$f —— 编出来的包无法完成 CarPlay 配件认证，仪表不会出画"
+            fi
+          done
+
+      - name: 生成 Xcode 工程
+        run: python3 Tools/generate_project.py
+
+      - name: 编译（不签名）
+        run: |
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/source \
+            | tee build.log
+
+      - name: 打包成 .ipa
+        run: |
+          APP=$(find build/source/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "app: $APP"
+          test -n "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist" || true
+          rm -rf Payload CarWithin-RC401.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CarWithin-RC401.ipa Payload
+          ls -lh CarWithin-RC401.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-RC401-ipa
+          path: |
+            CarWithin-RC401.ipa
+            build.log
+          if-no-files-found: error
