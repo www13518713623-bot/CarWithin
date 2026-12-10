@@ -77,12 +77,26 @@ final class SameDeviceProbe {
         guard active else { return }
         receivedVideo = true
     }
-    /// 「使用当前热点（AP）」模式下不声明 Wi-Fi 组：此时网络由本机热点提供，
-    /// 让 CarPlay 去加入自己开的 AP 必然失败。address 可覆盖，便于换地址重试。
+    /// 热点接收模式下也声明 Wi-Fi 组：iOS 只有在配件声明了无线网络时才可能主动回连。
+    /// SSID 优先用配置值，其次用上次保存的名称，最后退回仪表默认热点名；构造失败不中断会话。
     private func requestSession(_ configuration: ReceiverConfiguration, address: String? = nil, includeWiFi: Bool = true) throws {
         var wifi: AccessoryMessages.WiFi?
         if includeWiFi {
-            wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+            var name = configuration.ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+            if name.isEmpty { name = (UserDefaults.standard.string(forKey: "wifiSSID") ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            if name.isEmpty { name = "Zsxxxxx" }
+            var pass = configuration.password
+            if pass.isEmpty { pass = UserDefaults.standard.string(forKey: "wifiPassword") ?? "" }
+            if pass.isEmpty { pass = "88888888" }
+            var channel = configuration.wifiChannel
+            if channel < 1 || channel > 196 { channel = 36 }
+            do {
+                wifi = try AccessoryMessages.WiFi(ssid: name, password: pass, channel: channel)
+                onLog?(CWL("声明 Wi-Fi：{1}（信道 {2}）", [String(describing: name), String(describing: channel)]))
+            } catch {
+                onLog?(CWL("Wi-Fi 组构造失败，改为不附带：{1}", [String(describing: error)]))
+                wifi = nil
+            }
         }
         let target = address ?? configuration.address
         onLog?(CWL("CarPlay 会话请求：{1}:{2}，Wi-Fi 组{3}",
@@ -161,7 +175,7 @@ final class SameDeviceProbe {
             }
             if controlVerified || (!expectsLocalControl && requested) { return }
             let hostHotspot = UserDefaults.standard.bool(forKey: "motorcycleHostHotspot")
-            try requestSession(configuration, includeWiFi: !hostHotspot)
+            try requestSession(configuration, includeWiFi: true)
             if !requested && expectsLocalControl {
                 let run = generation
                 // 热点模式：先试回环地址（不声明 Wi-Fi 组），再试热点地址。
