@@ -1,0 +1,78 @@
+# Codemagic 构建配置：在 Codemagic 的 macOS 机器上编出未签名 IPA（不需要本地 Mac）
+# 用法：把这个文件放到仓库根目录（和 README.md 同级），然后在 Codemagic 里选 "codemagic.yaml" 配置。
+
+workflows:
+  rc401-unsigned:
+    name: CarWithin RC401 unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+
+    environment:
+      # 需要更老的 Xcode 时改成具体版本，例如 xcode: 16.2
+      xcode: latest
+      vars:
+        SCHEME: TDSCarKit
+        IPA_NAME: CarWithin-RC401.ipa
+
+    scripts:
+      - name: Toolchain
+        script: |
+          set -e
+          cd "${CM_BUILD_DIR:-$PWD}"
+          xcodebuild -version
+          python3 --version
+          sw_vers
+
+      - name: Check MFi identity
+        script: |
+          set -e
+          cd "${CM_BUILD_DIR:-$PWD}"
+          mkdir -p App/BundledIdentity
+          missing=0
+          for f in certificate.p7b leaf.cer private.x963; do
+            if [ -s "App/BundledIdentity/$f" ]; then
+              echo "OK   $f"
+            else
+              echo "MISS App/BundledIdentity/$f"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "缺少 MFi 身份三件套，编出来的包 CarPlay 不会出画"
+            exit 1
+          fi
+
+      - name: Generate Xcode project
+        script: |
+          set -e
+          cd "${CM_BUILD_DIR:-$PWD}"
+          python3 Tools/generate_project.py
+
+      - name: Build (unsigned)
+        script: |
+          set -o pipefail
+          cd "${CM_BUILD_DIR:-$PWD}"
+          xcodebuild -project TDSCarKit.xcodeproj -scheme "$SCHEME" \
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/source 2>&1 | tee build.log
+
+      - name: Package ipa
+        script: |
+          set -e
+          cd "${CM_BUILD_DIR:-$PWD}"
+          APP=$(find build/source/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "app: $APP"
+          test -n "$APP" || { echo "找不到 .app 产物"; exit 1; }
+          test -f "$APP/Info.plist" || { echo "缺少 Info.plist"; exit 1; }
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
+          test -f "$APP/$EXE" || { echo "缺少主程序 $EXE"; exit 1; }
+          rm -rf Payload "$IPA_NAME"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
+
+    artifacts:
+      - CarWithin-RC401.ipa
+      - build.log
