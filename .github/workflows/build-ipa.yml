@@ -1,5 +1,9 @@
-﻿# 鍦?GitHub 鐨?macOS 鏈哄櫒涓婄紪鍑烘湭绛惧悕 IPA锛堜笉闇€瑕佹湰鍦?Mac锛?#
-# 鐢ㄦ硶锛氭斁鍒颁綘 fork 浠撳簱鐨?.github/workflows/build-ipa.yml锛?# 鐒跺悗 Actions 鈫?銆孊uild unsigned IPA銆嶁啋 Run workflow銆?# 璺戝畬鍦?Artifacts 閲屼笅杞?CarWithin-RC401-ipa锛屽緱鍒板彲鐩存帴绛惧悕鐨?.ipa銆?
+# 在 GitHub 的 macOS 机器上编出未签名 IPA（不需要本地 Mac）
+#
+# 用法：放到你 fork 仓库的 .github/workflows/build-ipa.yml，
+# 然后 Actions → 「Build unsigned IPA」→ Run workflow。
+# 跑完在 Artifacts 里下载 CarWithin-RC401-ipa，得到可直接签名的 .ipa。
+
 name: Build unsigned IPA
 
 on:
@@ -20,21 +24,22 @@ jobs:
           python3 --version
           sw_vers
 
-      - name: 妫€鏌?MFi 韬唤
+      - name: 检查 MFi 身份
         run: |
           mkdir -p App/BundledIdentity
           for f in certificate.p7b leaf.cer private.x963; do
             if [ -f "App/BundledIdentity/$f" ]; then
               echo "OK  $f"
             else
-              echo "::warning::缂哄皯 App/BundledIdentity/$f 鈥斺€?缂栧嚭鏉ョ殑鍖呮棤娉曞畬鎴?CarPlay 閰嶄欢璁よ瘉锛屼华琛ㄤ笉浼氬嚭鐢?
+              echo "::warning::缺少 App/BundledIdentity/$f —— 编出来的包无法完成 CarPlay 配件认证，仪表不会出画"
             fi
           done
 
-      - name: 鐢熸垚 Xcode 宸ョ▼
+      - name: 生成 Xcode 工程
         run: python3 Tools/generate_project.py
 
-      - name: 缂栬瘧锛堜笉绛惧悕锛?        run: |
+      - name: 编译（不签名）
+        run: |
           set -o pipefail
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
@@ -42,17 +47,17 @@ jobs:
             -derivedDataPath build/source \
             | tee build.log
 
-      - name: 鎵撳寘鎴?.ipa
+      - name: 打包成 .ipa
         run: |
           APP=$(find build/source/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
           echo "app: $APP"
-          test -n "$APP" || { echo "::error::鎵句笉鍒?.app 浜х墿"; exit 1; }
+          test -n "$APP" || { echo "::error::找不到 .app 产物"; exit 1; }
 
-          # 鍏抽敭鏍￠獙锛氭病鏈?Info.plist 鎴栦富绋嬪簭锛岃鏄庢瀯寤轰笉瀹屾暣锛岀粷涓嶆墦杩?IPA
-          test -f "$APP/Info.plist" || { echo "::error::$APP 缂哄皯 Info.plist"; exit 1; }
+          # 关键校验：没有 Info.plist 或主程序，说明构建不完整，绝不打进 IPA
+          test -f "$APP/Info.plist" || { echo "::error::$APP 缺少 Info.plist"; exit 1; }
           EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
           echo "executable: $EXE"
-          test -f "$APP/$EXE" || { echo "::error::$APP 缂哄皯涓荤▼搴?$EXE"; exit 1; }
+          test -f "$APP/$EXE" || { echo "::error::$APP 缺少主程序 $EXE"; exit 1; }
           ls -lh "$APP" | head -30
 
           rm -rf Payload CarWithin-RC401.ipa
@@ -62,14 +67,14 @@ jobs:
           ls -lh CarWithin-RC401.ipa
           unzip -l CarWithin-RC401.ipa | grep -E 'Info.plist|TDSCarKit$' || true
 
-      - name: 涓婁紶 IPA
+      - name: 上传 IPA
         uses: actions/upload-artifact@v4
         with:
           name: CarWithin-RC401-ipa
           path: CarWithin-RC401.ipa
           if-no-files-found: error
 
-      - name: 涓婁紶鏋勫缓鏃ュ織锛堟垚鍔熷け璐ラ兘浼狅級
+      - name: 上传构建日志（成功失败都传）
         if: always()
         uses: actions/upload-artifact@v4
         with:
