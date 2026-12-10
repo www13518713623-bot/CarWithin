@@ -77,9 +77,17 @@ final class SameDeviceProbe {
         guard active else { return }
         receivedVideo = true
     }
-    private func requestSession(_ configuration: ReceiverConfiguration) throws {
-        let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
-        try send(AccessoryMessages.startSession(address: configuration.address, port: configuration.port,
+    /// 「使用当前热点（AP）」模式下不声明 Wi-Fi 组：此时网络由本机热点提供，
+    /// 让 CarPlay 去加入自己开的 AP 必然失败。address 可覆盖，便于换地址重试。
+    private func requestSession(_ configuration: ReceiverConfiguration, address: String? = nil, includeWiFi: Bool = true) throws {
+        var wifi: AccessoryMessages.WiFi?
+        if includeWiFi {
+            wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
+        }
+        let target = address ?? configuration.address
+        onLog?(CWL("CarPlay 会话请求：{1}:{2}，Wi-Fi 组{3}",
+            [String(describing: target), String(describing: configuration.port), includeWiFi ? CWL("已附带") : CWL("未附带")]))
+        try send(AccessoryMessages.startSession(address: target, port: configuration.port,
             deviceID: configuration.deviceID, wifi: wifi))
     }
     private func stage(_ message: String) { onLog?(message); onStage?(message) }
@@ -152,13 +160,22 @@ final class SameDeviceProbe {
                 }
             }
             if controlVerified || (!expectsLocalControl && requested) { return }
-            try requestSession(configuration)
+            let hostHotspot = UserDefaults.standard.bool(forKey: "motorcycleHostHotspot")
+            try requestSession(configuration, includeWiFi: !hostHotspot)
             if !requested && expectsLocalControl {
                 let run = generation
-                for delay in [3.0, 6.0, 9.0] {
+                // 热点模式：先试回环地址（不声明 Wi-Fi 组），再试热点地址。
+                let plan: [(Double, String?, Bool)] = hostHotspot
+                    ? [(3.0, "127.0.0.1", false),
+                       (6.0, configuration.address, true),
+                       (9.0, configuration.address, false)]
+                    : [(3.0, configuration.address, true),
+                       (6.0, configuration.address, true),
+                       (9.0, configuration.address, true)]
+                for (delay, address, includeWiFi) in plan {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         guard let self, self.active, self.generation == run, !self.controlVerified else { return }
-                        do { try self.requestSession(configuration) }
+                        do { try self.requestSession(configuration, address: address, includeWiFi: includeWiFi) }
                         catch { self.finish(CWL("会话重试失败：{1}", [String(describing: error)])) }
                     }
                 }
