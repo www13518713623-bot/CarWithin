@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Main-queue session for the direct accessory transport.
 final class SameDeviceProbe {
@@ -82,8 +83,14 @@ final class SameDeviceProbe {
     private func requestSession(_ configuration: ReceiverConfiguration, address: String? = nil, includeWiFi: Bool = true) throws {
         var wifi: AccessoryMessages.WiFi?
         if includeWiFi {
+            let onHostHotspot = UserDefaults.standard.bool(forKey: "motorcycleHostHotspot")
             var name = configuration.ssid.trimmingCharacters(in: .whitespacesAndNewlines)
             if name.isEmpty { name = (UserDefaults.standard.string(forKey: "wifiSSID") ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            // 个人热点的 SSID 就是设备名：本机开热点时必须声明真实名称，否则 iOS 找不到该网络。
+            if onHostHotspot {
+                let deviceName = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !deviceName.isEmpty { name = deviceName }
+            }
             if name.isEmpty { name = "Zsxxxxx" }
             var pass = configuration.password
             if pass.isEmpty { pass = UserDefaults.standard.string(forKey: "wifiPassword") ?? "" }
