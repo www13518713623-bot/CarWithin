@@ -1,6 +1,6 @@
 # 在 GitHub 的 macOS 机器上编出未签名 IPA（不需要本地 Mac）
 #
-# 用法：放到你 fork 仓库的 .github/workflows/build-ipa.yml，
+# 用法：放到你 fork 仓库的 .github/workflows/.github/workflows/build-ipa.yml，
 # 然后 Actions → 「Build unsigned IPA」→ Run workflow。
 # 跑完在 Artifacts 里下载 CarWithin-RC401-ipa，得到可直接签名的 .ipa。
 
