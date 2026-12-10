@@ -1,4 +1,6 @@
-# Codemagic 鏋勫缓閰嶇疆锛氬湪 Codemagic 鐨?macOS 鏈哄櫒涓婄紪鍑烘湭绛惧悕 IPA锛堜笉闇€瑕佹湰鍦?Mac锛?# 鐢ㄦ硶锛氭妸杩欎釜鏂囦欢鏀惧埌浠撳簱鏍圭洰褰曪紙鍜?README.md 鍚岀骇锛夛紝鐒跺悗鍦?Codemagic 閲岄€?"codemagic.yaml" 閰嶇疆銆?
+# Codemagic 构建配置：在 Codemagic 的 macOS 机器上编出未签名 IPA（不需要本地 Mac）
+# 用法：把本文件放在仓库根目录（和 README.md 同级），在 Codemagic 里选择 "codemagic.yaml" 配置。
+
 workflows:
   rc401-unsigned:
     name: CarWithin RC401 unsigned IPA
@@ -6,14 +8,14 @@ workflows:
     max_build_duration: 60
 
     environment:
-      # 闇€瑕佹洿鑰佺殑 Xcode 鏃舵敼鎴愬叿浣撶増鏈紝渚嬪 xcode: 16.2
+      # 固定成官方 1.1.1 包所用的 Xcode（SDK 26.2）
       xcode: "26.2"
       vars:
         SCHEME: TDSCarKit
         IPA_NAME: CarWithin-RC401.ipa
 
     scripts:
-      - name: Toolchain
+      - name: 工具链信息
         script: |
           set -e
           cd "${CM_BUILD_DIR:-$PWD}"
@@ -21,7 +23,7 @@ workflows:
           python3 --version
           sw_vers
 
-      - name: Check MFi identity
+      - name: 检查 MFi 身份
         script: |
           set -e
           cd "${CM_BUILD_DIR:-$PWD}"
@@ -31,22 +33,22 @@ workflows:
             if [ -s "App/BundledIdentity/$f" ]; then
               echo "OK   $f"
             else
-              echo "MISS App/BundledIdentity/$f"
+              echo "缺少 App/BundledIdentity/$f"
               missing=1
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "缂哄皯 MFi 韬唤涓変欢濂楋紝缂栧嚭鏉ョ殑鍖?CarPlay 涓嶄細鍑虹敾"
+            echo "缺少 MFi 身份三件套，编出来的包 CarPlay 不会出画"
             exit 1
           fi
 
-      - name: Generate Xcode project
+      - name: 生成 Xcode 工程
         script: |
           set -e
           cd "${CM_BUILD_DIR:-$PWD}"
           python3 Tools/generate_project.py
 
-      - name: Build (unsigned)
+      - name: 编译（不签名）
         script: |
           set -o pipefail
           cd "${CM_BUILD_DIR:-$PWD}"
@@ -55,16 +57,16 @@ workflows:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             -derivedDataPath build/source 2>&1 | tee build.log
 
-      - name: Package ipa
+      - name: 打包成 ipa
         script: |
           set -e
           cd "${CM_BUILD_DIR:-$PWD}"
           APP=$(find build/source/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
           echo "app: $APP"
-          test -n "$APP" || { echo "鎵句笉鍒?.app 浜х墿"; exit 1; }
-          test -f "$APP/Info.plist" || { echo "缂哄皯 Info.plist"; exit 1; }
+          test -n "$APP" || { echo "找不到 .app 产物"; exit 1; }
+          test -f "$APP/Info.plist" || { echo "缺少 Info.plist"; exit 1; }
           EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
-          test -f "$APP/$EXE" || { echo "缂哄皯涓荤▼搴?$EXE"; exit 1; }
+          test -f "$APP/$EXE" || { echo "缺少主程序 $EXE"; exit 1; }
           rm -rf Payload "$IPA_NAME"
           mkdir -p Payload
           cp -R "$APP" Payload/
