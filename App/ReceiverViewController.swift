@@ -348,7 +348,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let browserViewersLabel = UILabel()
     private let browserCopyButton = UIButton(type: .system)
     private let bluetoothSetupSwitch = UISwitch()
-    private var needsNetworkDetails: Bool { modeControl.selectedSegmentIndex != 0 || bluetoothSetupSwitch.isOn }
+    /// 「使用当前热点（AP）」模式下，iPhone 自己就是热点，不需要再填 Wi-Fi 名称。
+    private var needsNetworkDetails: Bool {
+        guard !hostHotspotSwitch.isOn else { return false }
+        return modeControl.selectedSegmentIndex != 0 || bluetoothSetupSwitch.isOn
+    }
     private let startButton = UIButton(type: .system)
     private let heading = UILabel()
     private let explanation = UILabel()
