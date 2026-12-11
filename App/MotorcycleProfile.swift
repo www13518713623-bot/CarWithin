@@ -225,7 +225,7 @@ enum MotorcycleProfile: String, CaseIterable {
         }
         if self == .zongshenRC401 {
             // 反证实测：784×512@24，原车「驾驶伴侣」包名，10922 双通道 + 2 秒 SWITCH_FRONT 续租。
-            return .init(width: 784, height: 512, fps: 24, bitrate: 4_194_304,
+                       return .init(width: 784, height: 512, fps: 20, bitrate: 2_000_000,
                          label: title, discoversEasyConn: true, pxcVariant: .rc401,
                          packageOverride: "net.easyconn.carman.neutral")
         }
