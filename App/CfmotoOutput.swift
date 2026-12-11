@@ -483,7 +483,7 @@ final class CfmotoOutput {
                 guard !cancelled, acceptingFrames else { return (false, false) }
                 receivedFrames += 1
                 if receivedFrames == 1 { firstFrame = true }
-                if queued >= 6 {
+                if queued >= 3 {
                     let request = !skipping
                     skipping = true
                     return (false, request)
