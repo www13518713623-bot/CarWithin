@@ -105,12 +105,16 @@ final class H264Encoder {
     private let fps: Int
     /// 高像素密度仪表（2048×968 的 2 倍屏）文字边缘对量化更敏感；打开后不再让编码器优先速度。
     private let prioritizeQuality: Bool
+    /// 关键帧最大间隔（秒）。RC401 需要更长的间隔来减少大关键帧造成的延迟尖峰。
+    private let keyframeInterval: Double
 
     init(width: Int, height: Int, fps: Int, bitrate: Int, prioritizeQuality: Bool = false,
+         keyframeInterval: Double = 1,
          profileLevel: CFString = kVTProfileLevel_H264_Baseline_AutoLevel,
          output: @escaping (Result<H264EncodedFrame, Error>) -> Void) throws {
         self.fps = fps
         self.prioritizeQuality = prioritizeQuality
+        self.keyframeInterval = keyframeInterval
         callbackBox.handler = output
 
         let attributes: [CFString: Any] = [
@@ -157,10 +161,10 @@ final class H264Encoder {
             try set(kVTCompressionPropertyKey_ProfileLevel, value: profileLevel)
             try set(kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFNumber)
             try set(kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
-            // 关键帧节奏由 MirrorSession 每 0.5 秒强制请求（与官方 iOS 抓包、Android 版一致）；
-            // 这里的 1 秒只是兜底，避免两套计时错开导致每秒 3–4 个关键帧
-            try set(kVTCompressionPropertyKey_MaxKeyFrameInterval, value: fps as CFNumber)
-            try set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 1 as CFNumber)
+            // 关键帧节奏由调用方决定（默认 1 秒兜底）；RC401 用更长的间隔减少大关键帧造成的尖峰
+            try set(kVTCompressionPropertyKey_MaxKeyFrameInterval,
+                    value: max(1, Int((Double(fps) * keyframeInterval).rounded())) as CFNumber)
+            try set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: keyframeInterval as CFNumber)
             // 硬上限等于平均码率时，每秒一次的关键帧会把预算吃光，紧随其后的帧被丢弃，
             // 表现为每秒卡顿一下。留 1.5 倍余量吸收关键帧峰值。
             let byteLimit = max(1, bitrate * 3 / 2 / 8)

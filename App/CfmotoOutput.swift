@@ -237,6 +237,8 @@ final class CfmotoOutput {
                         var nextFrame = ProcessInfo.processInfo.systemUptime
                         let respondsToEveryPull = profile.pxcVariant.respondsToEveryPull
                         let usesPacedFrameReplies = usesFreshVideoRecovery
+                        // RC401：仪表拉一帧就立刻用最新画面回复，不等帧率节拍，省掉最多一帧的等待。
+                        let repliesImmediately = profile.pxcVariant == .rc401
                         let interval = 1.0 / Double(effectiveFps)
                         while active {
                             try conn.checkHealth()
@@ -256,6 +258,10 @@ final class CfmotoOutput {
                                 guard active else { break }
                                 let now = ProcessInfo.processInfo.systemUptime
                                 nextFrame = (now - nextFrame > interval) ? (now + interval) : (nextFrame + interval)
+                            } else if repliesImmediately {
+                                // 有画面就直接等仪表请求，来了立刻回，不再按帧率节拍等待
+                                if !ready { Thread.sleep(forTimeInterval: 0.005); continue }
+                                try conn.waitForH264Request()
                             } else {
                                 let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
                                 if !ready || remaining > 0 {
@@ -579,7 +585,9 @@ final class CfmotoOutput {
                         guard now - lastCodecFailure >= 0.5 else { return nil }
                         let level = [.ns150la, .easyConnLegacy].contains(profile.pxcVariant) ? kVTProfileLevel_H264_Baseline_3_1 : kVTProfileLevel_H264_Baseline_AutoLevel
                         encoder = try H264Encoder(width: encodeWidth, height: encodeHeight,
-                                                  fps: effectiveFps, bitrate: effectiveBitrate, profileLevel: level) { [weak self] result in
+                                                  fps: effectiveFps, bitrate: effectiveBitrate,
+                                                  keyframeInterval: profile.pxcVariant == .rc401 ? 3 : 1,
+                                                  profileLevel: level) { [weak self] result in
                             guard let self else { return }
                             self.lock.withLock { self.encoded = result }
                         }
